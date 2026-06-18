@@ -7,6 +7,11 @@ let posts = [];
 
 app.use(express.static(__dirname));
 
+// Route to serve index.html
+app.get('/', (req, res) => {
+    res.sendFile(__dirname + '/index.html');
+});
+
 io.on('connection', (socket) => {
     // Send existing posts to the user who just connected
     socket.emit('init', posts);
