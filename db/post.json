@@ -1,0 +1,29 @@
+[
+  {
+    "id": 1782297062772,
+    "name": "prawez alam",
+    "profileImage": "/uploads/user-1782295507413-yv3a2p.webp",
+    "userId": "1782295507413-yv3a2p",
+    "text": "we are not present here",
+    "image": null,
+    "date": "4:16:02 PM",
+    "timestamp": 1782297062777,
+    "likedBy": [
+      "1782295604324-mrq8ys"
+    ]
+  },
+  {
+    "id": 1782297023155,
+    "name": "prawez alam",
+    "profileImage": "/uploads/user-1782295507413-yv3a2p.webp",
+    "userId": "1782295507413-yv3a2p",
+    "text": "ok cool",
+    "image": "/uploads/1782297023155.webp",
+    "date": "4:15:23 PM",
+    "timestamp": 1782297023174,
+    "likedBy": [
+      "1782295507413-yv3a2p",
+      "1782295604324-mrq8ys"
+    ]
+  }
+]

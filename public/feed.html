@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Social Feed</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+
+<body class="bg-slate-50 min-h-screen">
+
+    <div class="max-w-2xl mx-auto py-10 px-4">
+        <div class="flex items-center justify-between mb-6">
+            <h1 class="text-2xl font-bold text-slate-800">Feed</h1>
+            <a href="index.html" class="text-blue-600 hover:underline text-sm">&larr; Back to Chat</a>
+        </div>
+
+        <!-- Post Creation Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-8">
+            <div class="flex items-center gap-3 mb-3">
+                <div id="composerAvatar" class="w-9 h-9 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 text-xs font-bold shrink-0 overflow-hidden">?</div>
+                <p id="composerName" class="text-sm font-semibold text-slate-700">Anonymous</p>
+            </div>
+            <textarea id="text"
+                class="w-full h-24 p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition"
+                placeholder="What's happening?"></textarea>
+
+            <div class="flex flex-col sm:flex-row justify-between items-center mt-4 gap-4">
+                <input type="file" id="imageInput" accept="image/*"
+                    class="text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+                <button onclick="send()"
+                    class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-8 rounded-full transition shadow-lg shadow-blue-200">Post
+                    Now</button>
+            </div>
+        </div>
+
+        <!-- Feed Container -->
+        <div id="posts" class="space-y-6"></div>
+    </div>
+
+    <script>
+        // --- Identity from localStorage (set on index.html name gate) ---
+        const cachedProfile = JSON.parse(localStorage.getItem('userProfile') || 'null');
+        const myName = cachedProfile?.name || 'Anonymous';
+        const myImage = cachedProfile?.image || null;
+
+        let userId = localStorage.getItem('userId');
+        if (!userId) {
+            userId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            localStorage.setItem('userId', userId);
+        }
+
+        // Reflect identity in the composer header
+        document.getElementById('composerName').textContent = myName;
+        const composerAvatar = document.getElementById('composerAvatar');
+        composerAvatar.innerHTML = myImage
+            ? `<img src="${myImage}" class="w-full h-full object-cover">`
+            : getInitials(myName);
+
+        const socket = io();
+        const postsContainer = document.getElementById('posts');
+
+        socket.on('updatePosts', (data) => render(data));
+        socket.on('init', (data) => render(data));
+
+        function send() {
+            const text = document.getElementById('text').value;
+            const file = document.getElementById('imageInput').files[0];
+
+            if (!text && !file) return;
+
+            const postId = Date.now();
+            const basePayload = {
+                id: postId,
+                name: myName,
+                profileImage: myImage,
+                userId,
+                date: new Date().toLocaleTimeString()
+            };
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => socket.emit('newPost', { ...basePayload, text, image: e.target.result });
+                reader.readAsDataURL(file);
+            } else {
+                socket.emit('newPost', { ...basePayload, text, image: null });
+            }
+            document.getElementById('text').value = '';
+            document.getElementById('imageInput').value = '';
+        }
+
+        function deletePost(id) {
+            socket.emit('deletePost', id);
+        }
+
+        // Toggle like — server decides whether this adds or removes based on userId
+        function likePost(id) {
+            socket.emit('likePost', { id, userId });
+        }
+
+        function getInitials(name) {
+            if (!name) return '?';
+            return name.trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+        }
+
+        function getAvatarColor(name) {
+            const colors = ['bg-blue-500', 'bg-rose-500', 'bg-emerald-500', 'bg-amber-500', 'bg-violet-500', 'bg-cyan-500'];
+            if (!name) return colors[0];
+            const hash = name.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
+            return colors[hash % colors.length];
+        }
+
+        function timeAgo(timestamp) {
+            if (!timestamp) return '';
+            const diff = Date.now() - timestamp;
+            const mins = Math.floor(diff / 60000);
+            if (mins < 1) return 'Just now';
+            if (mins < 60) return `${mins}m ago`;
+            const hours = Math.floor(mins / 60);
+            if (hours < 24) return `${hours}h ago`;
+            return `${Math.floor(hours / 24)}d ago`;
+        }
+
+        function avatarHTML(name, image) {
+            if (image) {
+                return `<img src="${image}" class="w-10 h-10 rounded-full object-cover shrink-0">`;
+            }
+            return `<div class="w-10 h-10 rounded-full ${getAvatarColor(name)} flex items-center justify-center text-white font-bold text-sm shrink-0">${getInitials(name)}</div>`;
+        }
+
+        function render(posts) {
+            postsContainer.innerHTML = posts.map((p) => {
+                const likedByMe = Array.isArray(p.likedBy) && p.likedBy.includes(userId);
+                const likeCount = Array.isArray(p.likedBy) ? p.likedBy.length : (p.likes || 0);
+
+                return `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition">
+            
+            <div class="flex items-center justify-between px-6 pt-5 pb-3">
+                <div class="flex items-center gap-3">
+                    ${avatarHTML(p.name, p.profileImage)}
+                    <div>
+                        <p class="font-semibold text-slate-800 text-sm leading-tight">${p.name || 'Anonymous'}</p>
+                        <p class="text-xs text-slate-400">${timeAgo(p.timestamp) || p.date || ''}</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1">
+                    <button onclick="deletePost(${p.id})" 
+                            class="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-full transition" title="Delete">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M3 6h18"></path>
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                            <path d="M10 11v6"></path>
+                            <path d="M14 11v6"></path>
+                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            ${p.image ? `<img src="${p.image}" class="w-full max-h-96 object-cover">` : ''}
+
+            <div class="px-6 py-4">
+                <p class="text-slate-700 text-lg mb-4 whitespace-pre-wrap">${p.text}</p>
+                <div class="flex items-center border-t border-slate-100 pt-3">
+                    <button onclick="likePost(${p.id})" 
+                            class="${likedByMe ? 'text-rose-600 bg-rose-50' : 'text-slate-500 hover:bg-rose-50 hover:text-rose-500'} px-4 py-2 rounded-full text-sm font-semibold transition flex items-center gap-1.5">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="${likedByMe ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
+                            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                        </svg>
+                        <span>${likeCount}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+            }).join('');
+        }
+    </script>
+</body>
+
+</html>

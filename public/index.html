@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Communication</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+
+<body class="bg-slate-50 min-h-screen flex items-center justify-center p-6">
+
+    <div id="nameGate" class="bg-white shadow-md rounded-xl p-8 w-full max-w-sm border border-slate-200">
+        <h2 class="text-xl font-semibold text-slate-800 mb-2">Welcome</h2>
+        <p class="text-sm text-slate-500 mb-4">Enter a secret name to continue. We'll remember it on this device.</p>
+
+        <div class="flex flex-col items-center mb-4">
+            <label for="profileInput" class="cursor-pointer">
+                <div id="avatarPreview"
+                    class="w-20 h-20 rounded-full bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs overflow-hidden hover:border-blue-400 transition">
+                    Add photo
+                </div>
+            </label>
+            <input type="file" id="profileInput" accept="image/*" class="hidden">
+        </div>
+
+        <label class="block text-sm font-medium text-slate-600 mb-1">Secret Name</label>
+        <input type="text" id="secretNameInput" placeholder="Enter your secret name"
+            class="w-full mb-4 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400">
+
+        <button id="continueBtn"
+            class="w-full bg-blue-600 text-white font-medium py-2 rounded-lg hover:bg-blue-700 transition">
+            Continue
+        </button>
+    </div>
+
+    <!-- Step 2: Create / Join chat boxes (hidden until secret name is set) -->
+    <div id="chatBoxes" class="hidden flex flex-col w-full max-w-4xl">
+
+        <!-- Profile Preview -->
+
+
+        <div class="w-full mb-24">
+            <div class="bg-white shadow-sm rounded-xl p-4 border border-slate-200 flex items-center gap-4">
+                <div id="profileAvatar"
+                    class="w-14 h-14 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-xs overflow-hidden shrink-0">
+                    ?
+                </div>
+                <div class="flex-1">
+                    <p class="text-xs text-slate-400 uppercase tracking-wide">Signed in as</p>
+                    <p id="profileName" class="text-lg font-semibold text-slate-800">—</p>
+                </div>
+                <button id="switchUserBtn"
+                    class="text-sm text-slate-500 hover:text-blue-600 hover:underline transition">
+                    Switch user
+                </button>
+            </div>
+        </div>
+
+        <div class="flex flex-col md:flex-row gap-8 w-full">
+
+            <!-- Create New Chat -->
+            <div class="bg-white shadow-md rounded-xl p-6 flex-1 border border-slate-200">
+                <h2 class="text-xl font-semibold text-slate-800 mb-4">Create New Chat</h2>
+
+                <label class="block text-sm font-medium text-slate-600 mb-1">Chat ID</label>
+                <input type="text" id="generatedId" readonly
+                    class="w-full mb-4 px-3 py-2 border border-slate-300 rounded-lg bg-slate-100 text-slate-500">
+
+                <button id="launchChatBtn"
+                    class="w-full bg-blue-600 text-white font-medium py-2 rounded-lg hover:bg-blue-700 transition">
+                    Launch Chat
+                </button>
+            </div>
+
+            <!-- Join Existing Chat -->
+            <div class="bg-white shadow-md rounded-xl p-6 flex-1 border border-slate-200">
+                <h2 class="text-xl font-semibold text-slate-800 mb-4">Join Chat</h2>
+
+                <label class="block text-sm font-medium text-slate-600 mb-1">Chat ID</label>
+                <input type="text" id="joinId" placeholder="Enter chat ID"
+                    class="w-full mb-4 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-400">
+
+                <button id="joinChatBtn"
+                    class="w-full bg-green-600 text-white font-medium py-2 rounded-lg hover:bg-green-700 transition">
+                    Join Chat
+                </button>
+            </div>
+        </div>
+
+        <!-- Floating Feed Button -->
+        <a href="/feed.html" title="Go to Feed"
+            class="fixed bottom-6 right-6 bg-pink-600 hover:bg-pink-700 text-white rounded-full shadow-lg w-14 h-14 flex items-center justify-center transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
+                <path
+                    d="M12 21s-6.716-4.35-9.428-7.06C.86 12.228.86 9.06 2.572 7.348a4.5 4.5 0 0 1 6.364 0L12 10.4l3.064-3.052a4.5 4.5 0 0 1 6.364 0c1.712 1.712 1.712 4.88 0 6.592C18.716 16.65 12 21 12 21z" />
+            </svg>
+        </a>
+
+    </div>
+    <script>
+        const socket = io();
+
+        const profileInput = document.getElementById('profileInput');
+        const avatarPreview = document.getElementById('avatarPreview');
+
+        const nameGate = document.getElementById('nameGate');
+        const chatBoxes = document.getElementById('chatBoxes');
+        const secretNameInput = document.getElementById('secretNameInput');
+        const continueBtn = document.getElementById('continueBtn');
+        const createNameInput = document.getElementById('createName');
+        const joinNameInput = document.getElementById('joinName');
+
+        let profileImageData = null; // base64 data URL, set on file select
+
+        // Reuse existing userId if present, otherwise create one (persists across visits)
+        let userId = localStorage.getItem('userId');
+        if (!userId) {
+            userId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            localStorage.setItem('userId', userId);
+        }
+
+        profileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                profileImageData = ev.target.result;
+                avatarPreview.innerHTML = `<img src="${profileImageData}" class="w-full h-full object-cover">`;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Generate a simple random chat ID
+        function generateId() {
+            return Math.random().toString(36).substring(2, 8).toUpperCase();
+        }
+        const generatedId = generateId();
+        document.getElementById('generatedId').value = generatedId;
+
+        const switchUserBtn = document.getElementById('switchUserBtn');
+        let currentUser = null; // { userId, name, image }
+
+        function showChatBoxes(user) {
+            currentUser = user;
+            profileName.textContent = user.name;
+            profileAvatar.innerHTML = user.image
+                ? `<img src="${user.image}" class="w-full h-full object-cover">`
+                : (user.name ? user.name[0].toUpperCase() : '?');
+
+            nameGate.classList.add('hidden');
+            chatBoxes.classList.remove('hidden');
+        }
+
+
+        // Apply a full user record (from cache or server) to the UI
+        function applyUser(user) {
+            if (!user) return;
+            profileImageData = user.image || null;
+            showChatBoxes(user);
+        }
+        switchUserBtn.addEventListener('click', () => {
+            localStorage.removeItem('userProfile');
+            localStorage.removeItem('userId');
+            location.reload();
+        });
+
+
+        // 1. Check localStorage first
+        const cachedUser = localStorage.getItem('userProfile');
+        if (cachedUser) {
+            applyUser(JSON.parse(cachedUser));
+        } else {
+            // 2. Nothing cached locally — ask the server in case it already has this userId
+            socket.emit('getUser', userId);
+        }
+
+        continueBtn.addEventListener('click', () => {
+            const name = secretNameInput.value.trim();
+            if (!name) {
+                secretNameInput.focus();
+                return;
+            }
+
+            socket.emit('saveUser', {
+                userId,
+                name,
+                image: profileImageData // null if they skipped the photo
+            });
+            // UI advances once the server confirms via 'userSaved' below —
+            // not here, so we don't show chatBoxes before the save round-trips.
+        });
+
+        // Server confirms the save (or replies to getUser) with the full user record
+        socket.on('userSaved', (user) => {
+            if (!user) return; // getUser found nothing — stay on the name gate
+            localStorage.setItem('userProfile', JSON.stringify(user));
+            applyUser(user);
+        });
+
+        // Allow pressing Enter in the secret name field
+        secretNameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') continueBtn.click();
+        });
+
+        document.getElementById('launchChatBtn').addEventListener('click', () => {
+            const chatId = document.getElementById('generatedId').value;
+            window.location.href = `chat.html?id=${encodeURIComponent(chatId)}`;
+        });
+
+        document.getElementById('joinChatBtn').addEventListener('click', () => {
+            const chatId = document.getElementById('joinId').value.trim();
+            if (!chatId) {
+                alert('Please enter the chat ID.');
+                return;
+            }
+            window.location.href = `chat.html?id=${encodeURIComponent(chatId)}`;
+        });
+
+        // document.getElementById('launchChatBtn').addEventListener('click', () => {
+        //     const chatId = document.getElementById('generatedId').value;
+        //     window.location.href = `chat.html?id=${encodeURIComponent(chatId)}&name=${encodeURIComponent(currentUser.name)}&userId=${encodeURIComponent(currentUser.userId)}`;
+        // });
+
+        // document.getElementById('joinChatBtn').addEventListener('click', () => {
+        //     const chatId = document.getElementById('joinId').value.trim();
+        //     if (!chatId) {
+        //         alert('Please enter the chat ID.');
+        //         return;
+        //     }
+        //     window.location.href = `chat.html?id=${encodeURIComponent(chatId)}&name=${encodeURIComponent(currentUser.name)}&userId=${encodeURIComponent(currentUser.userId)}`;
+        // });
+
+    </script>
+
+</body>
+
+</html>
+
+
+
+
+<!-- <div class="w-full mb-24 flex flex-col items-center text-center gap-2">
+            <div id="profileAvatar"
+                class="w-16 h-16 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-sm overflow-hidden">
+                ?
+            </div>
+            <div>
+                <p class="text-xs text-slate-400 uppercase tracking-wide">Signed in as</p>
+                <p id="profileName" class="text-lg font-semibold text-slate-800">—</p>
+            </div>
+            <button id="switchUserBtn" class="text-sm text-slate-500 hover:text-blue-600 hover:underline transition">
+                Switch user
+            </button>
+        </div> -->
+<!-- // document.getElementById('launchChatBtn').addEventListener('click', () => {
+        //     const name = createNameInput.value.trim();
+        //     const chatId = document.getElementById('generatedId').value;
+
+        //     if (!name) {
+        //         alert('Please enter your name.');
+        //         return;
+        //     }
+        //     window.location.href = `chat.html?id=${encodeURIComponent(chatId)}&name=${encodeURIComponent(name)}&userId=${encodeURIComponent(userId)}`;
+        // });
+
+        // document.getElementById('joinChatBtn').addEventListener('click', () => {
+        //     const name = joinNameInput.value.trim();
+        //     const chatId = document.getElementById('joinId').value.trim();
+
+        //     if (!name || !chatId) {
+        //         alert('Please enter both your name and the chat ID.');
+        //         return;
+        //     }
+        //     window.location.href = `chat.html?id=${encodeURIComponent(chatId)}&name=${encodeURIComponent(name)}&userId=${encodeURIComponent(userId)}`;
+        // }); -->
+
+<!-- <script>
+        const profileInput = document.getElementById('profileInput');
+        const avatarPreview = document.getElementById('avatarPreview');
+
+        const nameGate = document.getElementById('nameGate');
+        const chatBoxes = document.getElementById('chatBoxes');
+        const secretNameInput = document.getElementById('secretNameInput');
+        const continueBtn = document.getElementById('continueBtn');
+        const createNameInput = document.getElementById('createName');
+        const joinNameInput = document.getElementById('joinName');
+
+        let profileImageData = null; // base64 data URL, set on file select
+
+        profileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                profileImageData = ev.target.result;
+                avatarPreview.innerHTML = `<img src="${profileImageData}" class="w-full h-full object-cover">`;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Generate a simple random chat ID
+        function generateId() {
+            return Math.random().toString(36).substring(2, 8).toUpperCase();
+        }
+        const generatedId = generateId();
+        document.getElementById('generatedId').value = generatedId;
+
+        function showChatBoxes(secretName) {
+            createNameInput.value = secretName;
+            joinNameInput.value = secretName;
+            nameGate.classList.add('hidden');
+            chatBoxes.classList.remove('hidden');
+        }
+
+        // If a secret name already exists on this device, prefill it
+        const savedName = localStorage.getItem('secretName');
+        if (savedName) {
+            secretNameInput.value = savedName;
+            showChatBoxes(savedName);
+        }
+
+
+        continueBtn.addEventListener('click', () => {
+            const name = secretNameInput.value.trim();
+            if (!name) {
+                secretNameInput.focus();
+                return;
+            }
+
+            socket.emit('saveUser', {
+                userId,
+                name,
+                image: profileImageData // null if they skipped the photo
+            });
+
+            nameGate.classList.add('hidden'); // or however you currently hide the gate
+        });
+
+        socket.on('userSaved', (user) => {
+            localStorage.setItem('user-info', name);
+        });
+
+        // Allow pressing Enter in the secret name field
+        secretNameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') continueBtn.click();
+        });
+
+        document.getElementById('launchChatBtn').addEventListener('click', () => {
+            const name = createNameInput.value.trim();
+            const chatId = document.getElementById('generatedId').value;
+
+            if (!name) {
+                alert('Please enter your name.');
+                return;
+            }
+            window.location.href = `chat.html?id=${encodeURIComponent(chatId)}&name=${encodeURIComponent(name)}`;
+        });
+
+        document.getElementById('joinChatBtn').addEventListener('click', () => {
+            const name = joinNameInput.value.trim();
+            const chatId = document.getElementById('joinId').value.trim();
+
+            if (!name || !chatId) {
+                alert('Please enter both your name and the chat ID.');
+                return;
+            }
+            window.location.href = `chat.html?id=${encodeURIComponent(chatId)}&name=${encodeURIComponent(name)}`;
+        });
+    </script> -->
